@@ -22,6 +22,10 @@ test('the users spreadsheet has emails but never passwords', function () {
 });
 
 test('the full backup downloads as a zip', function () {
+    if (! class_exists(\ZipArchive::class)) {
+        $this->markTestSkipped('The zip PHP extension is not installed.');
+    }
+
     $admin = User::factory()->create(['role' => 'Admin']);
 
     $response = $this->actingAs($admin)->get(route('admin.backup.all'));

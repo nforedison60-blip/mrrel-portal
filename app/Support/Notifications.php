@@ -83,6 +83,38 @@ class Notifications
         }
     }
 
+    // Verified movers whose service area covers the pickup hear about a new request straight away
+    public static function newRequest(\App\Models\ServiceRequest $request): void
+    {
+        try {
+            if ($request->pickup_lat === null || $request->pickup_lng === null) {
+                return;
+            }
+            $lines = [
+                'A customer near you needs a mover.',
+                'From: ' . $request->moving_from,
+                'To: ' . ($request->moving_to ?: 'Not given'),
+                'Date: ' . \Illuminate\Support\Carbon::parse($request->move_date)->format('D j M Y'),
+                'Size: ' . $request->item_size,
+            ];
+            if ($request->budget) {
+                $lines[] = 'Budget: ' . $request->budget;
+            }
+            $lines[] = 'Open the request to see the details and send your quote. Quick replies win jobs.';
+
+            $sent = 0;
+            foreach (Geo::providersCovering((float) $request->pickup_lat, (float) $request->pickup_lng) as $provider) {
+                if ($sent >= 50) {
+                    break;
+                }
+                self::send($provider->email, 'New moving request near you', 'A new moving request', $lines, 'See the request', self::link('provider.requests'));
+                $sent++;
+            }
+        } catch (\Throwable $e) {
+            Log::warning('New request notice failed', ['error' => $e->getMessage()]);
+        }
+    }
+
     // Every admin hears about a new account the moment someone registers
     public static function newAccount(User $user): void
     {

@@ -194,7 +194,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
             $photoPaths[] = $stored;
         }
         $data['photo_paths'] = $photoPaths ?: null;
-        ServiceRequest::create($data);
+        $newRequest = ServiceRequest::create($data);
+        if (!$isDraft) {
+            \App\Support\Notifications::newRequest($newRequest);
+        }
 
         if ($isDraft) {
             return redirect()->route('customer.requests')->with('success', 'Draft saved. Send it to providers from here when you are ready.');
@@ -216,6 +219,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
                 $serviceRequest->update(['pickup_lat' => $coords['lat'], 'pickup_lng' => $coords['lng']]);
             }
             $serviceRequest->update(['status' => 'Active']);
+            \App\Support\Notifications::newRequest($serviceRequest);
         }
         return redirect()->route('customer.requests')->with('success', 'Request sent! Movers near you can now send quotes.');
     })->name('customer.requests.publish');

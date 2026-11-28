@@ -87,11 +87,8 @@ class Notifications
     public static function newRequest(\App\Models\ServiceRequest $request): void
     {
         try {
-            if ($request->pickup_lat === null || $request->pickup_lng === null) {
-                return;
-            }
             $lines = [
-                'A customer near you needs a mover.',
+                'A customer needs a mover.',
                 'From: ' . $request->moving_from,
                 'To: ' . ($request->moving_to ?: 'Not given'),
                 'Date: ' . \Illuminate\Support\Carbon::parse($request->move_date)->format('D j M Y'),
@@ -103,11 +100,11 @@ class Notifications
             $lines[] = 'Open the request to see the details and send your quote. Quick replies win jobs.';
 
             $sent = 0;
-            foreach (Geo::providersCovering((float) $request->pickup_lat, (float) $request->pickup_lng) as $provider) {
+            foreach (Geo::providersCovering() as $provider) {
                 if ($sent >= 50) {
                     break;
                 }
-                self::send($provider->email, 'New moving request near you', 'A new moving request', $lines, 'See the request', self::link('provider.requests'));
+                self::send($provider->email, 'New moving request', 'A new moving request', $lines, 'See the request', self::link('provider.requests'));
                 $sent++;
             }
         } catch (\Throwable $e) {

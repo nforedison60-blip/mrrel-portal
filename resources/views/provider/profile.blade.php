@@ -78,7 +78,7 @@
                     </div>
                 </div>
 
-                <div class="card" style="margin-top: 16px;">
+                <div class="card" style="display: none;">
                     <h3>Service area</h3>
                     <div class="m sm">You only see and quote on moves that start near you. Customers only deal with movers close to them.</div>
                     <input type="hidden" name="base_lat" id="baseLat">

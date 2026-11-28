@@ -4,6 +4,7 @@ use App\Mail\Notice;
 use App\Models\Provider;
 use App\Models\ServiceRequest;
 use App\Models\User;
+use App\Support\Geo;
 use App\Support\Notifications;
 use Illuminate\Support\Facades\Mail;
 
@@ -15,36 +16,48 @@ function moveRequest(array $over = []): ServiceRequest
         'user_id' => $customer->id, 'customer_name' => $customer->name, 'services_needed' => 'Moving',
         'moving_from' => 'Claremont, Cape Town', 'moving_to' => 'Bellville, Cape Town', 'move_date' => now()->addDays(5)->toDateString(),
         'date_flexibility' => 'Exact date', 'item_size' => '2 bedroom', 'access_pickup' => 'Ground floor', 'access_delivery' => 'Ground floor',
-        'status' => 'Active', 'pickup_lat' => -33.98, 'pickup_lng' => 18.47,
+        'status' => 'Active',
     ], $over));
 }
 
-function moverAt(string $email, string $status, float $lat, float $lng): Provider
+function mover(string $email, string $status): Provider
 {
     $user = User::factory()->create(['role' => 'Provider', 'email' => $email]);
 
-    return Provider::create(['email' => $email, 'name' => 'Mover', 'user_id' => $user->id, 'verification_status' => $status,
-        'base_lat' => $lat, 'base_lng' => $lng, 'service_radius_km' => 30]);
+    return Provider::create(['email' => $email, 'name' => 'Mover', 'user_id' => $user->id, 'verification_status' => $status]);
 }
 
-test('verified movers whose area covers the pickup are emailed', function () {
+test('every verified mover is emailed about a new request, wherever they are based', function () {
     Mail::fake();
-    moverAt('near@example.com', 'Verified', -33.95, 18.50);   // a few km away
-    moverAt('far@example.com', 'Verified', -25.75, 28.19);    // Pretoria
-    moverAt('pending@example.com', 'Pending', -33.95, 18.50); // not verified yet
+    mover('a@example.com', 'Verified');
+    mover('b@example.com', 'Verified');
+    mover('pending@example.com', 'Pending');
 
     Notifications::newRequest(moveRequest());
 
-    Mail::assertSent(Notice::class, fn ($m) => $m->hasTo('near@example.com') && str_contains($m->subjectLine, 'moving request'));
-    Mail::assertNotSent(Notice::class, fn ($m) => $m->hasTo('far@example.com'));
+    Mail::assertSent(Notice::class, fn ($m) => $m->hasTo('a@example.com') && str_contains($m->subjectLine, 'moving request'));
+    Mail::assertSent(Notice::class, fn ($m) => $m->hasTo('b@example.com'));
     Mail::assertNotSent(Notice::class, fn ($m) => $m->hasTo('pending@example.com'));
 });
 
-test('a request without a location emails nobody and does not fail', function () {
-    Mail::fake();
-    moverAt('near@example.com', 'Verified', -33.95, 18.50);
+test('a verified mover with no base location still sees open requests and can quote', function () {
+    $provider = mover('c@example.com', 'Verified');
+    $request = moveRequest();
 
-    Notifications::newRequest(moveRequest(['pickup_lat' => null, 'pickup_lng' => null]));
+    expect(Geo::openRequestsFor($provider)->pluck('id')->all())->toContain($request->id);
+    expect(Geo::requestInArea($provider, $request))->toBeTrue();
+});
 
-    Mail::assertNothingSent();
+test('requests a mover already quoted are not listed again', function () {
+    $provider = mover('d@example.com', 'Verified');
+    $request = moveRequest();
+
+    expect(Geo::openRequestsFor($provider, [$request->id]))->toBeEmpty();
+});
+
+test('drafts are not shown to movers', function () {
+    $provider = mover('e@example.com', 'Verified');
+    moveRequest(['status' => 'Draft']);
+
+    expect(Geo::openRequestsFor($provider))->toBeEmpty();
 });

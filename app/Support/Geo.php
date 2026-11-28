@@ -70,47 +70,24 @@ class Geo
         return max(1, (int) ($provider->service_radius_km ?: 50));
     }
 
-    // Open requests whose pickup is inside this provider's service area, nearest first
+    // Every open request, newest first. Movers are no longer limited to an area.
     public static function openRequestsFor(?Provider $provider, array $excludeIds = []): Collection
     {
-        if (!self::hasLocation($provider)) {
-            return collect();
-        }
-
-        $lat = (float) $provider->base_lat;
-        $lng = (float) $provider->base_lng;
-        $radius = self::radiusOf($provider);
-        $latDelta = $radius / 111.0;
-        $lngDelta = $radius / (111.0 * max(cos(deg2rad($lat)), 0.1));
-
         return ServiceRequest::where('status', 'Active')
-            ->whereNotNull('pickup_lat')->whereNotNull('pickup_lng')
-            ->whereBetween('pickup_lat', [$lat - $latDelta, $lat + $latDelta])
-            ->whereBetween('pickup_lng', [$lng - $lngDelta, $lng + $lngDelta])
             ->when($excludeIds, fn ($q) => $q->whereNotIn('id', $excludeIds))
-            ->latest()->get()
-            ->each(function ($r) use ($lat, $lng) {
-                $r->distance_km = self::distanceKm($lat, $lng, (float) $r->pickup_lat, (float) $r->pickup_lng);
-            })
-            ->filter(fn ($r) => $r->distance_km <= $radius)
-            ->values();
+            ->latest()->get();
     }
 
+    // Any verified mover can quote on any open request
     public static function requestInArea(?Provider $provider, ServiceRequest $request): bool
     {
-        if (!self::hasLocation($provider) || $request->pickup_lat === null || $request->pickup_lng === null) {
-            return false;
-        }
-        return self::distanceKm((float) $provider->base_lat, (float) $provider->base_lng, (float) $request->pickup_lat, (float) $request->pickup_lng)
-            <= self::radiusOf($provider);
+        return true;
     }
 
-    // Verified providers whose service area covers a point
-    public static function providersCovering(float $lat, float $lng): Collection
+    // Every verified mover (the arguments are kept so older calls still work)
+    public static function providersCovering(float $lat = 0, float $lng = 0): Collection
     {
-        return Provider::where('verification_status', 'Verified')
-            ->whereNotNull('base_lat')->whereNotNull('base_lng')->get()
-            ->filter(fn ($p) => self::distanceKm((float) $p->base_lat, (float) $p->base_lng, $lat, $lng) <= self::radiusOf($p))
-            ->values();
+        return Provider::where('verification_status', 'Verified')->get();
     }
+
 }

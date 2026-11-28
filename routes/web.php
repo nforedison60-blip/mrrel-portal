@@ -173,10 +173,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         // Where the move starts: the phone's location if the customer used the button, otherwise the typed address
         $coords = ($request->filled('pickup_lat') && $request->filled('pickup_lng'))
             ? ['lat' => (float) $data['pickup_lat'], 'lng' => (float) $data['pickup_lng']]
-            : Geo::geocode($data['moving_from']);
-        if (!$coords && !$isDraft) {
-            return back()->withInput()->withErrors(['moving_from' => 'We could not find that address. Add the suburb and city (for example Claremont, Cape Town) or use the location button.']);
-        }
+            : null;
         $data['pickup_lat'] = $coords['lat'] ?? null;
         $data['pickup_lng'] = $coords['lng'] ?? null;
 
@@ -202,26 +199,19 @@ Route::middleware(['auth', 'verified'])->group(function () {
         if ($isDraft) {
             return redirect()->route('customer.requests')->with('success', 'Draft saved. Send it to providers from here when you are ready.');
         }
-        $near = Geo::providersCovering($coords['lat'], $coords['lng'])->count();
+        $near = Geo::providersCovering()->count();
         return redirect()->route('customer.requests')->with('success', $near > 0
-            ? 'Request sent! ' . $near . ' ' . \Illuminate\Support\Str::plural('mover', $near) . ' near you can now send quotes.'
-            : 'Request sent. No verified movers cover your area yet, but your request stays open for when they do.');
+            ? 'Request sent! ' . $near . ' ' . \Illuminate\Support\Str::plural('mover', $near) . ' can now send quotes.'
+            : 'Request sent. No verified movers have joined yet, but your request stays open for when they do.');
     })->name('customer.requests.store');
 
     Route::post('/requests/{serviceRequest}/publish', function (ServiceRequest $serviceRequest) {
         abort_unless($serviceRequest->user_id === auth()->id(), 403);
         if ($serviceRequest->status === 'Draft') {
-            if ($serviceRequest->pickup_lat === null) {
-                $coords = Geo::geocode($serviceRequest->moving_from);
-                if (!$coords) {
-                    return redirect()->route('customer.requests')->with('error', 'We could not find the pickup address. Delete this draft and start again with the suburb and city.');
-                }
-                $serviceRequest->update(['pickup_lat' => $coords['lat'], 'pickup_lng' => $coords['lng']]);
-            }
             $serviceRequest->update(['status' => 'Active']);
             \App\Support\Notifications::newRequest($serviceRequest);
         }
-        return redirect()->route('customer.requests')->with('success', 'Request sent! Movers near you can now send quotes.');
+        return redirect()->route('customer.requests')->with('success', 'Request sent! Movers can now send quotes.');
     })->name('customer.requests.publish');
 
     Route::post('/requests/{serviceRequest}/delete', function (ServiceRequest $serviceRequest) {
@@ -651,7 +641,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             // Open requests inside this provider's service area that they have not quoted yet
             'requests' => $nearby->take(5),
             'openRequestsCount' => $nearby->count(),
-            'needsLocation' => !Geo::hasLocation($provider),
+            'needsLocation' => false,
             'commissionRate' => config('services.mrrel.commission_rate'),
             'paidOutTotal' => Booking::forProvider($user->id)->where('status', 'Paid')->whereNotNull('paid_out_at')->sum('total_price'),
         ]);
@@ -778,7 +768,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         $quoted = Quote::where('provider_user_id', auth()->id())->pluck('service_request_id')->all();
         return view('provider.requests', [
             'requests' => Geo::openRequestsFor($provider, $quoted),
-            'needsLocation' => !Geo::hasLocation($provider),
+            'needsLocation' => false,
             'radius' => $provider ? Geo::radiusOf($provider) : 50,
             'areaLabel' => optional($provider)->base_label,
         ]);
